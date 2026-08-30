@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "../include/lvdrawbuf.h"
 
 #define GUARD_BYTE 0xa5
@@ -50,6 +51,34 @@ static lUInt8 rgbToGray( lUInt32 color, int bpp )
     const lUInt32 g = (0x00FF00 & color) >> 8;
     const lUInt32 b = (0x0000FF & color) >> 0;
     return (lUInt8)(((r + g + g + b)>>2) & (((1<<bpp)-1)<<(8-bpp)));
+}
+
+static inline lUInt32 applyImageTone( lUInt32 color, const lUInt8 * tone_lut )
+{
+    if ( tone_lut == NULL )
+        return color;
+    const lUInt32 gray = tone_lut[rgbToGray(color)];
+    return gray | (gray << 8) | (gray << 16);
+}
+
+void LVBaseDrawBuf::setImageTone( int gamma_percent, int contrast_percent )
+{
+    gamma_percent = gamma_percent < 50 ? 50 : (gamma_percent > 250 ? 250 : gamma_percent);
+    contrast_percent = contrast_percent < 50 ? 50 : (contrast_percent > 200 ? 200 : contrast_percent);
+    if ( gamma_percent == 100 && contrast_percent == 100 ) {
+        _imageToneEnabled = false;
+        return;
+    }
+
+    const double gamma = gamma_percent / 100.0;
+    const double contrast = contrast_percent / 100.0;
+    for ( int i = 0; i < 256; i++ ) {
+        const double normalized = pow(i / 255.0, gamma);
+        double adjusted = (normalized - 0.5) * contrast + 0.5;
+        adjusted = adjusted < 0.0 ? 0.0 : (adjusted > 1.0 ? 1.0 : adjusted);
+        _imageToneLut[i] = (lUInt8)(adjusted * 255.0 + 0.5);
+    }
+    _imageToneEnabled = true;
 }
 
 #if 0
@@ -452,6 +481,7 @@ private:
     bool dither;
     bool invert;
     bool smoothscale;
+    const lUInt8 * imageToneLut;
     lUInt8 * __restrict decoded;
     bool isNinePatch;
 public:
@@ -499,8 +529,8 @@ public:
         }
         return map;
     }
-    LVImageScaledDrawCallback(LVBaseDrawBuf * dstbuf, LVImageSourceRef img, int x, int y, int width, int height, bool dith, bool inv, bool smooth )
-    : src(img), dst(dstbuf), dst_x(x), dst_y(y), dst_dx(width), dst_dy(height), xmap(0), ymap(0), dither(dith), invert(inv), smoothscale(smooth), decoded(0)
+    LVImageScaledDrawCallback(LVBaseDrawBuf * dstbuf, LVImageSourceRef img, int x, int y, int width, int height, bool dith, bool inv, bool smooth, const lUInt8 * tone_lut )
+    : src(img), dst(dstbuf), dst_x(x), dst_y(y), dst_dx(width), dst_dy(height), xmap(0), ymap(0), dither(dith), invert(inv), smoothscale(smooth), imageToneLut(tone_lut), decoded(0)
     {
         src_dx = img->GetWidth();
         src_dy = img->GetHeight();
@@ -723,6 +753,7 @@ public:
                         cl = bufColor;
                     }
 
+                    cl = applyImageTone( cl, imageToneLut );
                     lUInt8 dcl;
                     if ( dither && bpp < 8 ) {
 #if (GRAY_INVERSE==1)
@@ -776,6 +807,7 @@ public:
                         cl = bufColor;
                     }
 
+                    cl = applyImageTone( cl, imageToneLut );
                     lUInt32 dcl = 0;
                     if ( dither ) {
 #if (GRAY_INVERSE==1)
@@ -815,6 +847,7 @@ public:
                         }
                     }
 
+                    cl = applyImageTone( cl, imageToneLut );
                     lUInt32 dcl = 0;
                     if ( dither ) {
 #if (GRAY_INVERSE==1)
@@ -898,7 +931,7 @@ void LVGrayDrawBuf::Draw( LVImageSourceRef img, int x, int y, int width, int hei
     //fprintf( stderr, "LVGrayDrawBuf::Draw( img(%d, %d), %d, %d, %d, %d\n", img->GetWidth(), img->GetHeight(), x, y, width, height );
     if ( width<=0 || height<=0 )
         return;
-    LVImageScaledDrawCallback drawcb( this, img, x, y, width, height, _ditherImages, _invertImages, _smoothImages );
+    LVImageScaledDrawCallback drawcb( this, img, x, y, width, height, _ditherImages, _invertImages, _smoothImages, getImageToneLut() );
     img->Decode( &drawcb );
 
     _drawnImagesCount++;
@@ -1635,7 +1668,7 @@ int  LVColorDrawBuf::GetBitsPerPixel() const
 void LVColorDrawBuf::Draw( LVImageSourceRef img, int x, int y, int width, int height, bool dither )
 {
     //fprintf( stderr, "LVColorDrawBuf::Draw( img(%d, %d), %d, %d, %d, %d\n", img->GetWidth(), img->GetHeight(), x, y, width, height );
-    LVImageScaledDrawCallback drawcb( this, img, x, y, width, height, dither, _invertImages, _smoothImages );
+    LVImageScaledDrawCallback drawcb( this, img, x, y, width, height, dither, _invertImages, _smoothImages, NULL );
     img->Decode( &drawcb );
     _drawnImagesCount++;
     _drawnImagesSurface += width*height;

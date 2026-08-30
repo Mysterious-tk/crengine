@@ -265,6 +265,8 @@ protected:
     bool _invertColors;
     bool _ditherImages;
     bool _smoothImages;
+    bool _imageToneEnabled;
+    lUInt8 _imageToneLut[256];
     int _drawnImagesCount;
     int _drawnImagesSurface;
 public:
@@ -280,6 +282,10 @@ public:
     virtual void setDitherImages( bool dither ) { _ditherImages = dither; }
     /// set to true to switch to a more costly smooth scaler instead of nearest neighbor
     virtual void setSmoothScalingImages( bool smooth ) { _smoothImages = smooth; }
+    /// set gamma and contrast percentages applied to grayscale image pixels only
+    void setImageTone( int gamma_percent, int contrast_percent );
+    /// return the image tone lookup table, or NULL when tone adjustment is disabled
+    const lUInt8 * getImageToneLut() const { return _imageToneEnabled ? _imageToneLut : NULL; }
     /// returns current background color
     virtual lUInt32 GetBackgroundColor() const { return _backgroundColor; }
     /// sets current background color
@@ -324,6 +330,7 @@ public:
 
     LVBaseDrawBuf() : _dx(0), _dy(0), _rowsize(0), _data(NULL), _drawExtraInfo(NULL), _hidePartialGlyphs(true),
                         _invertImages(false), _invertColors(false), _ditherImages(false), _smoothImages(false),
+                        _imageToneEnabled(false),
                         _drawnImagesCount(0), _drawnImagesSurface(0) { }
     virtual ~LVBaseDrawBuf() { }
 };
@@ -859,4 +866,3 @@ public:
 };
 
 #endif
-
